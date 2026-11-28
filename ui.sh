@@ -71,9 +71,12 @@ bl_ui_dialog() {
     }
     bl.exception.catch-single
     {
+        # NOTE: "BL_EXCEPTION_RETURN_CODE" is local to "bl.exception.exit-try"
+        # so we take its return code which forwards the one of "dialog" (e.g.
+        # "1" for "Cancel" or "255" for "ESC").
+        return_code=$?
         rm --force "$output_buffer_file_path"
-        # shellcheck disable=SC2086,SC2154
-        return $BL_EXCEPTION_RETURN_CODE
+        return "$return_code"
     }
     # shellcheck disable=SC2317
     rm --force "$output_buffer_file_path"
