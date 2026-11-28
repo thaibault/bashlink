@@ -25,7 +25,7 @@ optdepends=(
 provides=(bashlink bashlink-doctest bashlink-document)
 # NOTE: The published package keeps the folder structure (e.g. "prompt/").
 source=("https://registry.npmjs.org/bashlink/-/bashlink-${pkgver}.tgz")
-sha256sums=('5afd8792b532a1badc52caca7f68e520d4409c19b7b25cb01b59ffad42b7a79b')
+sha256sums=('c23103037f4b459f4144ff528e337a8a24b54b8d30815849a592d2d17fbc206a')
 copy_to_aur=true
 
 package() {
