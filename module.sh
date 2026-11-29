@@ -25,7 +25,8 @@ if [ "${BL_MODULE_RETRIEVE_REMOTE_MODULES:-}" = '' ]; then
     declare -g BL_MODULE_RETRIEVE_REMOTE_MODULES=false
 fi
 declare -g BL_MODULE_KNOWN_REMOTE_URLS=(
-    https://tsickert.com/bashlink/data/distributionBundle
+    https://unpkg.com/bashlink
+    https://cdn.jsdelivr.net/npm/bashlink
 )
 # region import
 alias bl.module.download=bl_module_download
@@ -36,7 +37,7 @@ bl_module_download() {
         >>> bl.module.download --silent https://domain.tld/path/to/file.ext; echo $?
         6
     '
-    command curl --insecure "$@"
+    command curl --fail --insecure --location "$@"
     return $?
 }
 
@@ -1008,7 +1009,11 @@ bl_module_resolve() {
                     then
                         file_path="$path_candidate"
                         break
-                    elif $tidy_up; then
+                    fi
+                    # Do not leave a partial download behind which would be
+                    # taken as an already retrieved module afterwards.
+                    rm --force "$path_candidate"
+                    if $tidy_up; then
                         rm --recursive "$(dirname "$path_candidate")"
                     fi
                 done

@@ -170,9 +170,16 @@ else
     declare -gr BL_MODULE_RETRIEVE_REMOTE_MODULES=true
     curl \
         --fail \
+        --location \
         --output "${BL_MODULE_REMOTE_MODULE_CACHE_PATH}/module.sh" \
         --silent \
-        https://raw.githubusercontent.com/thaibault/bashlink/main/module.sh || \
+        https://unpkg.com/bashlink/module.sh || \
+    curl \
+        --fail \
+        --location \
+        --output "${BL_MODULE_REMOTE_MODULE_CACHE_PATH}/module.sh" \
+        --silent \
+        https://cdn.jsdelivr.net/npm/bashlink/module.sh || \
             exit 1
     source "${BL_MODULE_REMOTE_MODULE_CACHE_PATH}/module.sh"
 fi
