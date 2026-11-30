@@ -525,12 +525,18 @@ bl_module_import_raw() {
     fi
     BL_MODULE_IMPORT_LEVEL=$((BL_MODULE_IMPORT_LEVEL - 1))
     if $track_nested_declared_names; then
+        # NOTE: "diff" exits with "1" if differences were found which would
+        # fail the pipeline (e.g. with "pipefail" enabled via exception
+        # handling). Its status must not leak as this function's return code
+        # since a module may end with a nested import.
         BL_MODULE_NESTED_DECLARED_NAMES+="$(
-            ! diff \
+            diff \
                 <(echo "$declared_names_before_source") \
                 <(bl.module.determine-declared-names) | \
-                    command grep '^>' | \
-                        command sed "s/^> /${BL_MODULE_IMPORT_LEVEL} /"
+                    command sed \
+                        --quiet \
+                        "s/^> /${BL_MODULE_IMPORT_LEVEL} /p" || \
+                            true
         )"$'\n'
     fi
 }
@@ -750,6 +756,14 @@ bl_module_import() {
         >>>     echo $BL_MODULE_DECLARED_FUNCTION_NAMES_AFTER_SOURCE
         >>> )
         bl_mockup_d_after bl_mockup_d_before
+
+        Modules may end with a nested import.
+
+        >>> (
+        >>>     bl.module.import bashlink.mockup.f
+        >>>     echo $?
+        >>> )
+        0
 
         Modules can shorten their own scope name via scope rewrites.
 
