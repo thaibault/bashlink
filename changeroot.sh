@@ -86,6 +86,32 @@ bl_changeroot_with_kernel_api() {
                 /new_root \
                 /usr/bin/env bash some arguments
         ```
+
+        Created locations are removed afterwards, also for locations containing
+        spaces, but only if they are empty (e.g. not mounted anymore):
+
+        >>> cd "$(bl_changeroot_bl_doctest_mktemp --directory)"
+        >>> mkdir my "my root"
+        >>> touch my/keep
+        >>> mount() { touch "${2}/.mounted"; }
+        >>> mountpoint() { [ -f "${*: -1}/.mounted" ]; }
+        >>> umount() { rm "${*: -1}/.mounted"; }
+        >>> bl_changeroot_with_fake_fallback() { return 0; }
+        >>> bl.changeroot.with-kernel-api "${PWD}/my root" true; echo $?
+        >>> ls my
+        >>> ls -A "my root"
+        0
+        keep
+
+        >>> cd "$(bl_changeroot_bl_doctest_mktemp --directory)"
+        >>> mkdir "my root"
+        >>> mount() { touch "${2}/.mounted"; }
+        >>> mountpoint() { [ -f "${*: -1}/.mounted" ]; }
+        >>> umount() { return 1; }
+        >>> bl_changeroot_with_fake_fallback() { return 0; }
+        >>> bl.changeroot.with-kernel-api "${PWD}/my root" true &>/dev/null
+        >>> ls -A "my root/dev"
+        .mounted
     '
     local new_root_location="$1"
     if [[ ! "$new_root_location" =~ .*/$ ]]; then
@@ -170,9 +196,20 @@ bl_changeroot_with_kernel_api() {
                 "Location \"${new_root_location}${mountpoint_path}\" should be a mountpoint but isn't."
         fi
     done
-    local created_location
-    for created_location in $(bl.array.reverse "${created_locations[*]}"); do
-        rm --force --recursive "$created_location"
+    # NOTE: Locations may contain spaces so the array is iterated by index.
+    # Only empty directories are removed and other file systems are never
+    # entered, so locations which could not be unmounted keep their content.
+    local -i index
+    for ((index = ${#created_locations[@]} - 1; index >= 0; index--)); do
+        find \
+            "${created_locations[index]}" \
+            -xdev \
+            -depth \
+            -type d \
+            -empty \
+            -delete \
+            2>/dev/null || \
+                true
     done
     return $return_code
 }
