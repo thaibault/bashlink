@@ -96,7 +96,7 @@ bl_arguments_get_flag() {
     read -r -a flag_aliases <<< "$(bl.array.slice :-1 "$@")"
     local -r variable_name="$(bl.array.slice -1 "$@")"
     local -a new_arguments=()
-    eval "${variable_name}=false"
+    printf -v "$variable_name" false
     local argument
     for argument in "${BL_ARGUMENTS_NEW[@]:-}"; do
         local match=false
@@ -104,7 +104,7 @@ bl_arguments_get_flag() {
         for flag in "${flag_aliases[@]}"; do
             if [ "$argument" = "$flag" ]; then
                 match=true
-                eval "${variable_name}=true"
+                printf -v "$variable_name" true
             fi
         done
         $match || \
@@ -137,6 +137,14 @@ bl_arguments_get_keyword() {
         >>> echo $foo
         bar
         baz
+
+        Values are taken over as they are (not evaluated):
+
+        >>> local foo
+        >>> bl.arguments.set "foo=a b \$(echo injected)"
+        >>> bl.arguments.get-keyword foo
+        >>> echo "$foo"
+        a b $(echo injected)
     '
     local -r keyword="$1"
     local variable="$1"
@@ -148,7 +156,7 @@ bl_arguments_get_keyword() {
         if [[ "$argument" == *=* ]]; then
             IFS='=' read -r key BL_ARGUMENTS__TEMPORARY_VALUE__ <<<"$argument"
             if [[ "$key" == "$keyword" ]]; then
-                eval "${variable}=$BL_ARGUMENTS__TEMPORARY_VALUE__"
+                printf -v "$variable" '%s' "$BL_ARGUMENTS__TEMPORARY_VALUE__"
             else
                 new_arguments+=("$argument")
             fi
@@ -179,6 +187,14 @@ bl_arguments_get_parameter() {
         >>> echo "${BL_ARGUMENTS_NEW[@]}"
         bar
         other_param1 other_param2
+
+        Values are taken over as they are (not evaluated):
+
+        >>> local foo
+        >>> bl.arguments.set --foo "a b \$(echo injected)"
+        >>> bl.arguments.get-parameter --foo foo
+        >>> echo "$foo"
+        a b $(echo injected)
     '
     # shellcheck disable=SC2207
     local -ar parameter_aliases=($(bl.array.slice :-1 "$@"))
@@ -196,7 +212,10 @@ bl_arguments_get_parameter() {
         local parameter
         for parameter in "${parameter_aliases[@]}"; do
             if [ "$argument" = "$parameter" ]; then
-                eval "${variable}=${BL_ARGUMENTS_NEW[(( index + 1 ))]}"
+                printf \
+                    -v "$variable" \
+                    '%s' \
+                    "${BL_ARGUMENTS_NEW[index + 1]:-}"
                 match=true
                 break
             fi
@@ -226,11 +245,19 @@ bl_arguments_get_positional() {
         >>> bl.arguments.get-positional 2 positional2
         >>> echo "$positional1 $positional2"
         pos1 pos2
+
+        Values are taken over as they are (not evaluated):
+
+        >>> local positional
+        >>> bl.arguments.set "a b \$(echo injected)"
+        >>> bl.arguments.get-positional 1 positional
+        >>> echo "$positional"
+        a b $(echo injected)
     '
     local -i index="$1"
     (( index-- ))
     local -r variable="$2"
-    eval "${variable}=${BL_ARGUMENTS_NEW[index]}"
+    printf -v "$variable" '%s' "${BL_ARGUMENTS_NEW[index]:-}"
 }
 alias bl.arguments.set=bl_arguments_set
 bl_arguments_set() {

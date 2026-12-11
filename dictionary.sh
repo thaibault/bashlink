@@ -123,7 +123,8 @@ bl_dictionary_get_keys() {
             echo "${key#"${store}_"}"
         done
     else
-        eval 'keys="${!'"$store"'[@]}"'
+        local -n bl_dictionary_store="$store"
+        keys="${!bl_dictionary_store[*]}"
     fi
 
     local key
@@ -157,11 +158,21 @@ bl_dictionary_set() {
         >>> bl.dictionary.set MAP FOO "a b c"
         >>> echo $BL_DICTIONARY_STORE_MAP_FOO
         a b c
+
+        Values are stored as they are (not evaluated):
+
+        >>> bl.dictionary.set MAP FOO "a \"b\" \$(echo injected)"
+        >>> bl.dictionary.get MAP FOO
+        a "b" $(echo injected)
+        >>> BL_DICTIONARY_BASH_VERSION_TEST=true
+        >>> bl.dictionary.set MAP FOO "a \"b\" \$(echo injected)"
+        >>> bl.dictionary.get MAP FOO
+        a "b" $(echo injected)
     '
     local -r name="$1"
     while true; do
         local key="$2"
-        local value="\"$3\""
+        local value="$3"
         shift 2
         (( $# % 2 )) || \
             return 1
@@ -170,10 +181,14 @@ bl_dictionary_set() {
             (( BASH_VERSINFO[0] < 4 )) || \
             [ -n "${BL_DICTIONARY_BASH_VERSION_TEST:-}" ]
         then
-            eval "BL_DICTIONARY_STORE_${name}_${key}=$value"
+            printf -v "BL_DICTIONARY_STORE_${name}_${key}" '%s' "$value"
         else
             declare -Ag "BL_DICTIONARY_STORE_${name}"
-            eval "BL_DICTIONARY_STORE_${name}[${key}]=$value"
+            # NOTE: A reference keeps the key as it is (not evaluated).
+            local -n bl_dictionary_store="BL_DICTIONARY_STORE_${name}"
+            # shellcheck disable=SC2004
+            bl_dictionary_store[$key]="$value"
+            unset -n bl_dictionary_store
         fi
 
         (( $# == 1 )) && \

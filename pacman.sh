@@ -33,7 +33,8 @@ bl_pacman_show_config_backups() {
             bl.pacman.show-config-backups
         ```
     '
-    pushd / 1>/dev/null && \
+    pushd / 1>/dev/null || \
+        return 1
     local pattern
     for pattern in '*.pacnew' '*.orig' '*_backup*' '*.pacorig'; do
         sudo find -name "$pattern" -and \( -type f -or -type l -or -type d \)
@@ -63,7 +64,9 @@ bl_pacman_show_not_maintained_by_pacman_system_files() {
         command sed 's:/$::g' | \
             sort | \
                 uniq 1>"$maintained_paths_file_path"
-    bl.logging.cat "$paths_file_path" "$maintained_paths_file_path" | \
+    # NOTE: "bl.logging.cat" would write to the logging output instead of
+    # into this pipeline.
+    cat "$paths_file_path" "$maintained_paths_file_path" | \
         command sed 's:^/home/.*$::g' | \
         command sed 's:^/root/.*$::g' | \
         command sed 's:^/dev/.*$::g' | \

@@ -41,6 +41,14 @@ bl_path_backup() {
         ./
         ./data/
         ./data/file
+
+        A missing source location fails without backing up anything else:
+
+        >>> cd "$(bl_path_bl_doctest_mktemp --directory)"
+        >>> bl.path.backup "$(pwd)/missing" "$(pwd)/backup.tar.gz" &>/dev/null; echo $?
+        >>> [ -e backup.tar.gz ] || echo no backup
+        1
+        no backup
     '
     local source_path=/mnt
     if [[ "$1" != '' ]]; then
@@ -50,7 +58,8 @@ bl_path_backup() {
     if [[ "$2" != '' ]]; then
         target_file_path="$2"
     fi
-    pushd "$source_path" &>/dev/null && \
+    pushd "$source_path" &>/dev/null || \
+        return 1
     # NOTE: Could be useful for currently running system: "--one-file-system"
     # when "source_file_path" equals "/".
     local -a additional_excludes=()
@@ -67,6 +76,7 @@ bl_path_backup() {
             additional_excludes+=("--exclude=$candidate")
         fi
     done
+    local -i result=0
     tar \
         --create \
         --exclude=./"$target_file_path" \
@@ -88,11 +98,13 @@ bl_path_backup() {
         --gzip \
         --preserve-permissions \
         --verbose \
-        ./
+        ./ || \
+            result=$?
     # NOTE: For remote backups, remove "--file "$target_file_path"" and append:
     # | ssh <backuphost> "( cat > "$target_file_path" )"
     popd &>/dev/null || \
-    return 1
+        return 1
+    return $result
 }
 alias bl.path.restore=bl_path_restore
 bl_path_restore() {

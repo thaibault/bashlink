@@ -1118,12 +1118,25 @@ bl_doctest_main() {
     if $no_side_by_side; then
         BL_DOCTEST_USE_SIDE_BY_SIDE_OUTPUT=false
     fi
+    # NOTE: Given flags enable the corresponding global configurations.
     # Indicates if we should ran tests in parallel.
-    bl.arguments.get-flag --synchronized bl_doctest_synchronized
+    local synchronized
+    bl.arguments.get-flag --synchronized synchronized
+    if $synchronized; then
+        BL_DOCTEST_SYNCHRONIZED=true
+    fi
     # Configures if is should warn about undocumented functions.
-    bl.arguments.get-flag --no-check-undocumented bl_doctest_supress_undocumented
+    local supress_undocumented
+    bl.arguments.get-flag --no-check-undocumented supress_undocumented
+    if $supress_undocumented; then
+        BL_DOCTEST_SUPRESS_UNDOCUMENTED=true
+    fi
     # Indicated if `set -o nounset` should be set inside test contexts.
-    bl.arguments.get-flag --use-nounset bl_doctest_nounset
+    local nounset
+    bl.arguments.get-flag --use-nounset nounset
+    if $nounset; then
+        BL_DOCTEST_NOUNSET=true
+    fi
     local verbose
     bl.arguments.get-flag --verbose -v verbose
     bl.arguments.apply-new

@@ -70,6 +70,14 @@ bl_number_normalize_version() {
         >>> bl.number.normalize-version abc-0.1.1.0.1 2; echo $?
         1
         0
+
+        Parts with leading zeros are decimal numbers:
+
+        >>> bl.number.normalize-version 1.08.09 4
+        1890
+
+        >>> bl.number.normalize-version 1.010 4
+        2000
     '
     local -a items
     IFS='.' read -ra items <<< "$(
@@ -89,7 +97,8 @@ bl_number_normalize_version() {
             bl.logging.warn \
                 "Loosing information due to small number representation in version normalizing of \"$1\" with \"$initial_point\"."
         else
-            (( result += item * 10 ** point ))
+            # NOTE: Leading zeros must not result in octal numbers.
+            (( result += 10#$item * 10 ** point ))
             (( point -= 1 ))
         fi
     done
