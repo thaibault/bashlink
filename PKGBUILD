@@ -11,7 +11,7 @@
 # See https://creativecommons.org/licenses/by/4.0/deed.de
 # endregion
 pkgname=bashlink
-pkgver=2.0.6
+pkgver=2.0.7
 pkgrel=1
 pkgdesc='A high reliable bash library.'
 arch=(any)
