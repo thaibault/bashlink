@@ -1,6 +1,6 @@
 {
   "name": "bashlink",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "Testable, predictable and scoped code in bash.",
   "keywords": [
     "bash",
