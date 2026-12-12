@@ -445,6 +445,32 @@ bl_filesystem_btrfs_subvolume_backup() {
         ```bash
             bl.filesystem.btrfs-subvolume-backup delete /dev/sda root-backup
         ```
+
+        Deleting without a valid subvolume name neither mounts nor deletes
+        anything:
+
+        >>> sudo() { echo sudo "$@"; }
+        >>> bl.filesystem.btrfs-subvolume-backup delete /dev/sda; echo $?
+        >>> bl.filesystem.btrfs-subvolume-backup delete /dev/sda ..; echo $?
+        +bl.doctest.multiline_ellipsis
+        ...
+        1
+        ...
+        1
+
+        A failing mount stops before deleting:
+
+        >>> sudo() { [ "$1" != mount ] && echo sudo "$@"; }
+        >>> bl.filesystem.btrfs-subvolume-backup delete /dev/sda backup; echo $?
+        1
+
+        Otherwise given subvolume is deleted:
+
+        >>> sudo() { echo sudo "$@"; }
+        >>> bl.filesystem.btrfs-subvolume-backup delete /dev/sda root-backup
+        sudo mount /dev/sda /mnt
+        sudo btrfs subvolume delete /mnt/root-backup
+        sudo umount /mnt
     '
     local action=list
     local target=PARTLABEL=system
@@ -463,21 +489,42 @@ bl_filesystem_btrfs_subvolume_backup() {
         shift
     fi
 
-    sudo umount /mnt &>/dev/null
     if [ "$action" = create ]; then
-        sudo mount "$target" /mnt
+        sudo umount /mnt &>/dev/null
+        sudo mount "$target" /mnt || \
+            return $?
         local -r timestamp="$(date +"%d-%m-%yT%T:%S")"
-        sudo btrfs subvolume snapshot /mnt/root "/mnt/root-backup-${timestamp}"
-        # NOTE: Autocompletion should be done by sudo. Not bash as user.
-        sudo bash -c "cp --recursive /boot/* \"/mnt/root-backup-${timestamp}/boot/\""
-        sudo umount /mnt
-    elif [ "$action" = delete ]; then
-        if [ "$1" = '' ]; then
-            bl.logging.error Missing given subvolume name to delete.
+        local -i result=0
+        if sudo btrfs subvolume snapshot \
+            /mnt/root "/mnt/root-backup-${timestamp}"
+        then
+            # NOTE: Autocompletion should be done by sudo. Not bash as user.
+            sudo bash -c "cp --recursive /boot/* \"/mnt/root-backup-${timestamp}/boot/\"" || \
+                result=$?
+        else
+            result=$?
         fi
-        sudo mount "$target" /mnt
-        sudo btrfs subvolume delete "/mnt/$(basename "$1")"
         sudo umount /mnt
+        return $result
+    elif [ "$action" = delete ]; then
+        local name="${1:-}"
+        if [[ "$name" != '' ]]; then
+            name="$(basename "$name")"
+        fi
+        # NOTE: Never delete the mount point itself or anything outside it.
+        if [[ "$name" == '' || "$name" == . || "$name" == .. || "$name" == / ]]
+        then
+            bl.logging.error Missing given subvolume name to delete.
+            return 1
+        fi
+        sudo umount /mnt &>/dev/null
+        sudo mount "$target" /mnt || \
+            return $?
+        local -i result=0
+        sudo btrfs subvolume delete "/mnt/${name}" || \
+            result=$?
+        sudo umount /mnt
+        return $result
     elif [ "$action" = list ]; then
         sudo btrfs subvolume list "$target"
     else
@@ -543,27 +590,99 @@ bl_filesystem_close_crypt_blockdevice() {
 alias bl.filesystem.create-partition-via-offset=bl_filesystem_create_partition_via_offset
 bl_filesystem_create_partition_via_offset() {
     local -r __documentation__='
-        Creates a partition after given disk offset.
+        Sets up a loop device for the partition with given label or uuid on
+        given device and prints it. The loop device covers exactly the
+        partition, so writes cannot reach other partitions.
+
+        >>> local -r image_path="$(bl_filesystem_bl_doctest_mktemp)"
+        >>> truncate --size 20M "$image_path"
+        >>> printf "label: gpt\nstart=2048, size=8192, name=boot\nstart=10240, size=8192, name=system\nstart=18432, size=8192, name=system-backup\n" | \
+        >>>     sfdisk --quiet "$image_path"
+        >>> losetup() {
+        >>>     if [ "$1" = --find ]; then
+        >>>         echo /dev/loop7
+        >>>     else
+        >>>         echo losetup "$@" 1>&2
+        >>>     fi
+        >>> }
+        >>> bl.filesystem.create-partition-via-offset "$image_path" system \
+        >>>     2>&1 | sed "s:${image_path}:IMAGE:"
+        losetup --offset 5242880 --sizelimit 4194304 /dev/loop7 IMAGE
+        /dev/loop7
+
+        >>> local -r image_path="$(bl_filesystem_bl_doctest_mktemp)"
+        >>> truncate --size 20M "$image_path"
+        >>> printf "label: gpt\nstart=2048, size=8192, name=boot\n" | \
+        >>>     sfdisk --quiet "$image_path"
+        >>> bl.filesystem.create-partition-via-offset "$image_path" missing \
+        >>>     &>/dev/null; echo $?
+        +bl.doctest.multiline_ellipsis
+        ...
+        1
+
+        Labels have to match exactly and must be unique:
+
+        >>> local -r image_path="$(bl_filesystem_bl_doctest_mktemp)"
+        >>> truncate --size 20M "$image_path"
+        >>> printf "label: gpt\nstart=2048, size=8192, name=\"my system\"\nstart=10240, size=8192, name=\"my system\"\n" | \
+        >>>     sfdisk --quiet "$image_path"
+        >>> bl.filesystem.create-partition-via-offset "$image_path" "my" \
+        >>>     &>/dev/null; echo $?
+        >>> bl.filesystem.create-partition-via-offset "$image_path" "my system" \
+        >>>     &>/dev/null; echo $?
+        +bl.doctest.multiline_ellipsis
+        ...
+        1
+        ...
+        1
     '
     local -r device="$1"
     local -r name_or_uuid="$2"
-    local -r loop_device="$(losetup --find)"
-    local -r sector_size="$(blockdev --getbsz "$device")"
-    # NOTE: partx's NAME field corresponds to partition labels
-    local -r partition_info=$(partx --raw --noheadings --output \
-        START,NAME,UUID,TYPE "$device" 2>/dev/null| command grep "$name_or_uuid")
-    local -r offset_sectors="$(
-        echo "$partition_info" | \
-            cut --delimiter ' ' --fields 1)"
-    if [ "$offset_sectors" = '' ]; then
+    # NOTE: partx (libblkid) always reports start and size in 512-byte
+    # sectors independently of the logical sector size of given device.
+    local -ir sector_size=512
+    # NOTE: partx's NAME field corresponds to partition labels.
+    local -r partition_info="$(
+        partx \
+            --noheadings \
+            --output START,SECTORS,NAME,UUID \
+            --raw \
+            "$device" \
+                2>/dev/null | \
+                    while read -r start sectors name uuid; do
+                        # NOTE: Raw output hex encodes unsafe characters
+                        # (e.g. spaces as "\x20").
+                        if [[
+                            "$(printf '%b' "$name")" == "$name_or_uuid" ||
+                            "$uuid" == "$name_or_uuid"
+                        ]]; then
+                            echo "$start $sectors"
+                        fi
+                    done
+    )"
+    if [ "$partition_info" = '' ]; then
         bl.logging.error-exception \
-            "Could not find partition with label/uuid \"$name_or_uuid\" on device \"$device\""
+            "Could not find partition with label/uuid \"$name_or_uuid\" on device \"$device\"."
         return 1
     fi
-    local offset_bytes="$(
-        echo | \
-            awk -v x="$offset_sectors" -v y="$sector_size" '{print x * y}')"
-    losetup --offset "$offset_bytes" "$loop_device" "$device"
+    if [[ "$partition_info" == *$'\n'* ]]; then
+        bl.logging.error-exception \
+            "Multiple partitions with label/uuid \"$name_or_uuid\" found on device \"$device\"."
+        return 1
+    fi
+    local -ir offset_sectors="${partition_info%% *}"
+    local -ir number_of_sectors="${partition_info##* }"
+    local -r loop_device="$(losetup --find)"
+    if [ "$loop_device" = '' ]; then
+        bl.logging.error-exception No free loop device available.
+        return 1
+    fi
+    losetup \
+        --offset "$(( offset_sectors * sector_size ))" \
+        --sizelimit "$(( number_of_sectors * sector_size ))" \
+        "$loop_device" \
+        "$device" || \
+            return $?
     echo "$loop_device"
 }
 alias bl.filesystem.find-block-device=bl_filesystem_find_block_device
